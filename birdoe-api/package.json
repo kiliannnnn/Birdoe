@@ -1,17 +1,29 @@
 {
   "name": "birdoe-api",
-  "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
-  "scripts": {
-    "dev": "tsx src/server.ts"
-  },
+  "version": "2.0.0",
+  "description": "Capture ingest, motion gating and local ONNX bird classification for the birdoe ESP32-CAM box",
   "type": "module",
-  "keywords": [],
-  "author": "",
+  "main": "dist/server.js",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "start": "node dist/server.js",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.test.json",
+    "test": "node --import tsx --test test/*.test.ts",
+    "fetch-model": "tsx scripts/fetch-model.ts"
+  },
+  "keywords": [
+    "esp32-cam",
+    "birds",
+    "onnx"
+  ],
   "license": "ISC",
   "dependencies": {
-    "express": "^5.2.1"
+    "express": "^5.2.1",
+    "jpeg-js": "^0.4.4"
+  },
+  "optionalDependencies": {
+    "onnxruntime-node": "^1.23.0"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",

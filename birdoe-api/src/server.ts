@@ -1,63 +1,98 @@
-import express from "express";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import path from "node:path";
+import { createApp } from "./app.js";
+import { loadConfig, packageRoot } from "./config.js";
+import type { BirdoeContext } from "./context.js";
+import { createClassifier } from "./pipeline/classifier.js";
+import { MotionTracker } from "./pipeline/motion.js";
+import { pruneCaptures } from "./store/captures.js";
+import { DetectionStore } from "./store/detections.js";
 
-const app = express();
-const PORT = 3000;
+const PRUNE_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
-app.use(
-  "/capture",
-  express.raw({
-    type: ["image/jpeg", "application/octet-stream"],
-    limit: "5mb",
-  })
-);
+function loadDotEnv(): void {
+  try {
+    process.loadEnvFile(path.resolve(packageRoot, ".env"));
+  } catch {
+    // No .env is the normal case — every setting has a default.
+  }
+}
 
-app.post("/capture", async (req, res) => {
-  const device = String(req.header("x-device") ?? "unknown");
-  const rssi = req.header("x-rssi");
-  const battery = req.header("x-battery-mv");
+async function main(): Promise<void> {
+  loadDotEnv();
+  const config = loadConfig();
 
-  if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
-    return res.status(400).json({ error: "Empty body" });
+  await mkdir(config.capturesDir, { recursive: true });
+
+  const store = new DetectionStore(config.detectionsFile);
+  await store.load();
+
+  let classifier = null;
+  let classifierStatus = "disabled by BIRDOE_CLASSIFIER_ENABLED";
+
+  if (config.classifierEnabled) {
+    const result = await createClassifier({
+      modelPath: config.modelPath,
+      manifestPath: config.manifestPath,
+      birdScoreThreshold: config.birdScoreThreshold,
+    });
+    classifier = result.classifier;
+    classifierStatus = result.reason ?? `loaded ${result.classifier?.name ?? "model"}`;
   }
 
-  const now = new Date();
-  const dir = path.join(
-    "captures",
-    now.toISOString().slice(0, 10),
-    device.replace(/[^a-zA-Z0-9_-]/g, "_")
-  );
+  const context: BirdoeContext = {
+    config,
+    store,
+    motion: new MotionTracker(),
+    classifier,
+    classifierStatus,
+    startedAt: new Date(),
+  };
 
-  await mkdir(dir, { recursive: true });
+  const app = createApp(context);
 
-  const filename = `${now.toISOString().replace(/[:.]/g, "-")}.jpg`;
-  const filepath = path.join(dir, filename);
-
-  await writeFile(filepath, req.body);
-
-  console.log({
-    device,
-    bytes: req.body.length,
-    rssi,
-    battery,
-    filepath,
+  const server = app.listen(config.port, config.host, () => {
+    console.log(`[boot] birdoe-api on http://${config.host}:${config.port}`);
+    console.log(`[boot] captures -> ${config.capturesDir} (save mode: ${config.saveMode})`);
+    console.log(`[boot] classifier: ${classifierStatus}`);
+    if (!classifier && config.classifierEnabled) {
+      console.log("[boot] captures will still be stored, just without species labels");
+    }
+    console.log(`[boot] loaded ${store.size} past detection(s)`);
   });
 
-    res.status(201).type("text/plain").send("OK");
-});
+  const prune = async (): Promise<void> => {
+    if (config.retentionDays <= 0) return;
+    try {
+      const cutoff = new Date(Date.now() - config.retentionDays * 24 * 60 * 60 * 1000).toISOString();
+      const days = await pruneCaptures(config.capturesDir, config.retentionDays);
+      const rows = await store.pruneBefore(cutoff);
+      if (days.length > 0 || rows > 0) {
+        console.log(`[prune] removed ${days.length} day folder(s) and ${rows} detection row(s)`);
+      }
+    } catch (error) {
+      console.error("[prune] failed:", error);
+    }
+  };
 
-app.get("/health", (_req, res) => {
-  res.json({ ok: true });
-});
+  await prune();
+  const pruneTimer = setInterval(() => void prune(), PRUNE_INTERVAL_MS);
+  pruneTimer.unref();
 
-app.listen(PORT, "0.0.0.0", () => {
-  console.log(`Birdbox API listening on http://0.0.0.0:${PORT}`);
-});
+  const shutdown = (signal: string): void => {
+    console.log(`\n[boot] ${signal} — shutting down`);
+    server.close(() => {
+      void store.flush().then(() => process.exit(0));
+    });
+    // Do not hang forever on a device holding a keep-alive socket open.
+    setTimeout(() => process.exit(0), 5000).unref();
+  };
 
-app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-  console.error("Unhandled request error:", err);
-  if (!res.headersSent) {
-    res.status(500).type("text/plain").send("ERROR");
-  }
+  process.on("SIGINT", () => shutdown("SIGINT"));
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
+}
+
+main().catch((error: unknown) => {
+  console.error("[boot] failed to start:", error);
+  process.exit(1);
 });

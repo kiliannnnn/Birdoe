@@ -1,0 +1,13 @@
+{
+  "name": "mobilenetv2-12 (ImageNet-1k)",
+  "source": "https://github.com/onnx/models/tree/main/validated/vision/classification/mobilenet",
+  "inputSize": 224,
+  "layout": "NCHW",
+  "colorOrder": "RGB",
+  "scale": "0-1",
+  "mean": [0.485, 0.456, 0.406],
+  "std": [0.229, 0.224, 0.225],
+  "softmax": "auto",
+  "labelsFile": "labels.txt",
+  "birdClassesFile": "imagenet-birds.json"
+}

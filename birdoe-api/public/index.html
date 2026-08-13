@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>birdoe</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #f6f6f4;
+        --panel: #fff;
+        --ink: #1b1b19;
+        --muted: #6d6d66;
+        --line: #e2e2dc;
+        --accent: #2f7d4f;
+        --warn: #a8672a;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #14150f;
+          --panel: #1d1e18;
+          --ink: #ececdf;
+          --muted: #9a9a8d;
+          --line: #2e2f27;
+          --accent: #7bbd8e;
+          --warn: #d9a05e;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font: 15px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+      }
+      header {
+        padding: 1.25rem 1.5rem;
+        border-bottom: 1px solid var(--line);
+        background: var(--panel);
+        position: sticky;
+        top: 0;
+        z-index: 2;
+      }
+      h1 {
+        margin: 0 0 0.75rem;
+        font-size: 1.15rem;
+        letter-spacing: 0.02em;
+      }
+      h1 span {
+        color: var(--muted);
+        font-weight: 400;
+      }
+      .stats {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 1.25rem;
+        color: var(--muted);
+        font-size: 0.85rem;
+      }
+      .stats b {
+        color: var(--ink);
+        font-variant-numeric: tabular-nums;
+      }
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        margin-top: 0.85rem;
+      }
+      select,
+      button {
+        font: inherit;
+        padding: 0.35rem 0.6rem;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: var(--panel);
+        color: var(--ink);
+        cursor: pointer;
+      }
+      button[aria-pressed="true"] {
+        border-color: var(--accent);
+        color: var(--accent);
+      }
+      main {
+        padding: 1.5rem;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+        gap: 1rem;
+      }
+      .card {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+      }
+      .card img {
+        width: 100%;
+        aspect-ratio: 4 / 3;
+        object-fit: cover;
+        background: var(--line);
+        display: block;
+      }
+      .card .body {
+        padding: 0.6rem 0.75rem 0.75rem;
+      }
+      .species {
+        font-weight: 600;
+      }
+      .species.none {
+        color: var(--muted);
+        font-weight: 400;
+      }
+      .meta {
+        color: var(--muted);
+        font-size: 0.78rem;
+        margin-top: 0.2rem;
+        font-variant-numeric: tabular-nums;
+      }
+      .bar {
+        height: 3px;
+        border-radius: 2px;
+        background: var(--line);
+        margin-top: 0.45rem;
+        overflow: hidden;
+      }
+      .bar i {
+        display: block;
+        height: 100%;
+        background: var(--accent);
+      }
+      .empty {
+        color: var(--muted);
+        padding: 3rem 0;
+        text-align: center;
+      }
+      .empty code {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        padding: 0.1rem 0.35rem;
+      }
+      .notice {
+        color: var(--warn);
+        font-size: 0.85rem;
+        margin-top: 0.5rem;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>birdoe <span id="subtitle">loading…</span></h1>
+      <div class="stats" id="stats"></div>
+      <div class="notice" id="notice" hidden></div>
+      <div class="controls">
+        <button id="birds-only" aria-pressed="false">Birds only</button>
+        <select id="device"><option value="">All devices</option></select>
+        <select id="species"><option value="">All species</option></select>
+        <button id="refresh">Refresh</button>
+      </div>
+    </header>
+
+    <main>
+      <div class="grid" id="grid"></div>
+      <div class="empty" id="empty" hidden></div>
+    </main>
+
+    <script type="module">
+      const $ = (id) => document.getElementById(id);
+      const state = { birdsOnly: false, device: "", species: "" };
+
+      const timeFormat = new Intl.DateTimeFormat(undefined, {
+        month: "short",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      });
+
+      async function json(url) {
+        const response = await fetch(url);
+        if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
+        return response.json();
+      }
+
+      function fillSelect(select, values, keep) {
+        const first = select.querySelector("option");
+        select.replaceChildren(first);
+        for (const value of values) {
+          const option = document.createElement("option");
+          option.value = option.textContent = value;
+          select.append(option);
+        }
+        select.value = values.includes(keep) ? keep : "";
+      }
+
+      function card(record) {
+        const element = document.createElement("article");
+        element.className = "card";
+
+        const bird = record.classification?.isBird;
+        const species = record.classification?.species;
+        const confidence = record.classification?.speciesConfidence ?? 0;
+
+        const image = document.createElement("img");
+        image.loading = "lazy";
+        const source = record.thumbPath ?? record.imagePath;
+        if (source) {
+          image.src = `/captures/${source}`;
+          image.alt = species ?? "capture";
+        } else {
+          image.alt = "not kept";
+        }
+        element.append(image);
+
+        const body = document.createElement("div");
+        body.className = "body";
+
+        const title = document.createElement("div");
+        title.className = bird ? "species" : "species none";
+        title.textContent = bird ? species : record.classification ? "no bird" : "unclassified";
+        body.append(title);
+
+        const meta = document.createElement("div");
+        meta.className = "meta";
+        meta.textContent =
+          `${timeFormat.format(new Date(record.at))} · ${record.device}` +
+          ` · motion ${(record.motion.changedRatio * 100).toFixed(1)}%` +
+          (record.telemetry.rssi !== null ? ` · ${record.telemetry.rssi} dBm` : "");
+        body.append(meta);
+
+        if (record.classification) {
+          const bar = document.createElement("div");
+          bar.className = "bar";
+          const fill = document.createElement("i");
+          fill.style.width = `${Math.round((bird ? confidence : record.classification.birdScore) * 100)}%`;
+          bar.append(fill);
+          body.append(bar);
+        }
+
+        element.append(body);
+
+        if (record.imagePath) {
+          const link = document.createElement("a");
+          link.href = `/captures/${record.imagePath}`;
+          link.target = "_blank";
+          link.rel = "noreferrer";
+          link.append(element);
+          return link;
+        }
+        return element;
+      }
+
+      async function refresh() {
+        try {
+          const [stats, health] = await Promise.all([json("/api/stats"), json("/health")]);
+
+          $("subtitle").textContent = `${stats.birds} bird sighting${stats.birds === 1 ? "" : "s"} of ${stats.total} frames`;
+          $("stats").innerHTML = stats.devices
+            .map((d) => `<span><b>${d.device}</b> · ${d.count} frames · last ${timeFormat.format(new Date(d.lastSeen))}</span>`)
+            .join("");
+
+          const notice = $("notice");
+          if (!health.classifier.enabled) {
+            notice.hidden = false;
+            notice.textContent = `Classifier off: ${health.classifierStatus}`;
+          } else {
+            notice.hidden = true;
+          }
+
+          fillSelect($("device"), stats.devices.map((d) => d.device), state.device);
+          fillSelect($("species"), stats.species.map((s) => s.species), state.species);
+
+          const params = new URLSearchParams({ limit: "120" });
+          if (state.birdsOnly) params.set("birds", "1");
+          if (state.device) params.set("device", state.device);
+          if (state.species) params.set("species", state.species);
+
+          const { records } = await json(`/api/detections?${params}`);
+          $("grid").replaceChildren(...records.map(card));
+
+          const empty = $("empty");
+          empty.hidden = records.length > 0;
+          empty.innerHTML =
+            stats.total === 0
+              ? "No captures yet. Flash the ESP32-CAM and point it at <code>/capture</code>."
+              : "Nothing matches these filters.";
+        } catch (error) {
+          $("subtitle").textContent = `error: ${error.message}`;
+        }
+      }
+
+      $("birds-only").addEventListener("click", (event) => {
+        state.birdsOnly = !state.birdsOnly;
+        event.currentTarget.setAttribute("aria-pressed", String(state.birdsOnly));
+        refresh();
+      });
+      $("device").addEventListener("change", (event) => {
+        state.device = event.currentTarget.value;
+        refresh();
+      });
+      $("species").addEventListener("change", (event) => {
+        state.species = event.currentTarget.value;
+        refresh();
+      });
+      $("refresh").addEventListener("click", refresh);
+
+      refresh();
+      setInterval(refresh, 30000);
+    </script>
+  </body>
+</html>

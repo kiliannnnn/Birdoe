@@ -1,1 +1,15 @@
 captures/
+node_modules/
+dist/
+
+# Downloaded model weights and labels — fetched with `npm run fetch-model`.
+birdoe-api/models/*.onnx
+birdoe-api/models/labels.txt
+
+# Wi-Fi credentials and server URL live here, never in git.
+birdoe-ino/secrets.h
+
+.env
+.env.local
+*.log
+.DS_Store
