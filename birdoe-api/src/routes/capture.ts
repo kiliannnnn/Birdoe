@@ -54,7 +54,10 @@ export function captureRouter(context: BirdoeContext): Router {
     // motionless camera still deserves a periodic look so we notice if its view
     // has drifted or the feeder is simply busy with a very still bird.
     const periodicDue = motion.isClassifyDue(device, at.getTime(), config.forceClassifyIntervalMs);
-    const shouldClassify = movedEnough || previous === undefined || periodicDue;
+    // x-force bypasses the gate entirely: used by scripts/replay.ts to score a
+    // folder of stills, and handy for asking a live box "what do you see now?".
+    const forced = ["1", "true", "yes"].includes((req.header("x-force") ?? "").toLowerCase());
+    const shouldClassify = forced || movedEnough || previous === undefined || periodicDue;
 
     // --- classification ----------------------------------------------------
     let classification: DetectionRecord["classification"] = null;
@@ -86,6 +89,7 @@ export function captureRouter(context: BirdoeContext): Router {
     // --- persistence -------------------------------------------------------
     const isBird = classification?.isBird ?? false;
     const keep =
+      forced ||
       config.saveMode === "all" ||
       (config.saveMode === "birds" && isBird) ||
       (config.saveMode === "motion" && (movedEnough || previous === undefined || isBird));

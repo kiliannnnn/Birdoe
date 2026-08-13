@@ -10,7 +10,8 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.test.json",
     "test": "node --import tsx --test test/*.test.ts",
-    "fetch-model": "tsx scripts/fetch-model.ts"
+    "fetch-model": "tsx scripts/fetch-model.ts",
+    "replay": "tsx scripts/replay.ts"
   },
   "keywords": [
     "esp32-cam",
@@ -23,7 +24,7 @@
     "jpeg-js": "^0.4.4"
   },
   "optionalDependencies": {
-    "onnxruntime-node": "^1.23.0"
+    "onnxruntime-node": "^1.27.0"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",

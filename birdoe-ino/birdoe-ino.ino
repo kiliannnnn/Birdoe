@@ -33,6 +33,10 @@
 static int g_fbCount = 1;
 static unsigned long g_lastCaptureMs = 0;
 static int g_consecutiveUploadFailures = 0;
+// Last moment the radio was known good. Rebooting is keyed off how long we have
+// been off the network, not off a failure count: a router that is down for ten
+// minutes should cost us one reboot, not one per retry.
+static unsigned long g_lastWifiOkMs = 0;
 
 // ---------------------------------------------------------------------------
 // Wi-Fi
@@ -61,14 +65,20 @@ static bool joinWifi(unsigned long timeoutMs) {
 
   Serial.println();
   Serial.printf("[wifi] connected  ip=%s  rssi=%d dBm\n", WiFi.localIP().toString().c_str(), WiFi.RSSI());
+  g_lastWifiOkMs = millis();
   return true;
 }
 
-// Returns false if the radio is still down. The caller decides what to do —
-// we deliberately do not reboot on the first hiccup, because a router that is
-// rebooting will otherwise put the box into a restart loop.
+// Returns false if the radio is still down.
+//
+// Rebooting does not fix a router that is off, so we only do it once we have
+// been unreachable for WIFI_REBOOT_AFTER_MS — long enough that the likely cause
+// is a wedged Wi-Fi stack on our side rather than an outage on theirs.
 static bool ensureWifi() {
-  if (WiFi.status() == WL_CONNECTED) return true;
+  if (WiFi.status() == WL_CONNECTED) {
+    g_lastWifiOkMs = millis();
+    return true;
+  }
 
   Serial.println("[wifi] link lost, rejoining");
   WiFi.disconnect(false, true);
@@ -76,9 +86,11 @@ static bool ensureWifi() {
 
   if (joinWifi(WIFI_CONNECT_TIMEOUT_MS)) return true;
 
-  g_consecutiveUploadFailures++;
-  if (g_consecutiveUploadFailures >= WIFI_MAX_RECONNECT_FAILURES) {
-    Serial.println("[wifi] too many failed rejoins, rebooting");
+  const unsigned long offlineFor = millis() - g_lastWifiOkMs;
+  Serial.printf("[wifi] offline for %lu s\n", offlineFor / 1000);
+
+  if (offlineFor >= WIFI_REBOOT_AFTER_MS) {
+    Serial.println("[wifi] offline too long, rebooting");
     delay(200);
     ESP.restart();
   }
@@ -262,8 +274,11 @@ static int readBatteryMillivolts() {
 // ---------------------------------------------------------------------------
 
 static int postImage(camera_fb_t *fb) {
+  // Deliberately no client.setTimeout() here: it takes seconds on ESP32 core 2.x
+  // and milliseconds on 3.x, so any constant is wrong on one of them. HTTPClient
+  // pushes its own timeout down to the client, and that one is milliseconds on
+  // both.
   WiFiClient client;
-  client.setTimeout(HTTP_TIMEOUT_MS / 1000);
 
   HTTPClient http;
   http.setTimeout(HTTP_TIMEOUT_MS);
@@ -416,10 +431,11 @@ void setup() {
   // is more reliable than doing it while the radio is ramping up.
   initCamera();
 
+  // Start the offline clock now, so a box that boots while the router is down
+  // waits WIFI_REBOOT_AFTER_MS in loop() rather than rebooting every 30 s.
+  g_lastWifiOkMs = millis();
   if (!joinWifi(WIFI_CONNECT_TIMEOUT_MS)) {
-    Serial.println("[wifi] initial connect failed, rebooting");
-    delay(1000);
-    ESP.restart();
+    Serial.println("[wifi] initial connect failed — will keep retrying");
   }
 
   Serial.println("[boot] ready");

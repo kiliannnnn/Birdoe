@@ -91,8 +91,12 @@
 #define HTTP_MAX_ATTEMPTS 3
 #define HTTP_RETRY_BASE_MS 1500UL
 
-// How long to keep trying to (re)join Wi-Fi before rebooting the board.
+// How long a single join attempt may take before it is given up on.
 #define WIFI_CONNECT_TIMEOUT_MS 30000UL
-#define WIFI_MAX_RECONNECT_FAILURES 5
+
+// Reboot only after being off the network this long. Rebooting cannot fix a
+// router that is down, so this wants to be generous — it is here to recover
+// from a wedged Wi-Fi stack, not to react to an outage.
+#define WIFI_REBOOT_AFTER_MS 600000UL
 
 #define FIRMWARE_VERSION "2.0.0"

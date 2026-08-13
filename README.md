@@ -46,6 +46,11 @@ Open <http://localhost:3000> for the gallery. `npm run dev` works without the
 model too — captures are stored, just without species labels, and `/health`
 tells you why.
 
+> If `npm install` fails inside `onnxruntime-node` with `ECONNRESET`, run
+> `npm install --ignore-scripts`. The inference binaries ship in the npm package
+> itself; the postinstall step only fetches optional CUDA libraries, and CPU
+> inference works fine without them.
+
 Find the LAN IP the ESP32 should post to:
 
 ```bash
@@ -61,9 +66,9 @@ cp secrets.example.h secrets.h      # then edit it
 ```
 
 In the Arduino IDE: install the **esp32** boards package (Boards Manager →
-"esp32" by Espressif), pick **AI Thinker ESP32-CAM**, set Partition Scheme to
-**Huge APP (3MB No OTA)**, and flash. `camera_index.h` is not needed — this is
-not the CameraWebServer example.
+"esp32" by Espressif, **2.0.4 or newer**), pick **AI Thinker ESP32-CAM**, set
+Partition Scheme to **Huge APP (3MB No OTA)**, and flash. `camera_index.h` is
+not needed — this is not the CameraWebServer example.
 
 To flash an AI-Thinker board you must bridge **GPIO 0 to GND**, press reset,
 upload, then remove the jumper and reset again.
@@ -179,6 +184,35 @@ the strongest of those.
 `captures/detections.jsonl`. `BIRDOE_SAVE_MODE` decides which frames are kept
 at all.
 
+## Testing without hardware
+
+`npm run replay` POSTs a folder of JPEGs at a running server and prints what it
+made of each one. Use it to check the server and classifier before any hardware
+is involved, and to tune the motion threshold against frames the box actually
+produced.
+
+```bash
+npm run replay -- ./photos                       # some bird photos
+npm run replay -- ./captures/2026-08-13/birdoe-01 # replay a real day, in order
+npm run replay -- ./photos --force                # score every frame, skip the gate
+```
+
+```
+frame                                    motion   bird  species
+--------------------------------------------------------------------------------
+09-41-07.jpg                             0.00%     no  not classified
+09-41-37.jpg                             2.14%*   yes  Goldfinch (81%)
+09-42-07.jpg                             0.31%     no  not classified
+```
+
+A `*` means the motion gate fired. Frames without one were never shown to the
+classifier — which is the point, but it is also the first thing to check when
+birds are being missed.
+
+`--force` sets the `x-force` header, which bypasses the gate and keeps the frame
+regardless of `BIRDOE_SAVE_MODE`. It works against a live box too, when you want
+to ask it what it can see right now.
+
 ### Tuning the motion gate
 
 Watch the `motion=` value in the server log while something is actually at the
@@ -238,8 +272,8 @@ conversion step.
 `/api/detections` accepts `device`, `species`, `birds=1`, `since`, `until`
 (ISO 8601), `limit` (max 1000) and `offset`.
 
-Request headers on `/capture`: `x-device`, `x-device-token`, `x-rssi`,
-`x-free-heap`, `x-battery-mv`, `x-uptime-ms`, `x-firmware`.
+Request headers on `/capture`: `x-device`, `x-device-token`, `x-force`,
+`x-rssi`, `x-free-heap`, `x-battery-mv`, `x-uptime-ms`, `x-firmware`.
 
 Configuration is documented in [`birdoe-api/.env.example`](birdoe-api/.env.example).
 
@@ -262,7 +296,7 @@ budget ~2 s of Wi-Fi join time per capture.
 
 ```bash
 cd birdoe-api
-npm test          # 82 tests, no model or hardware needed
+npm test          # 94 tests, no model or hardware needed
 npm run typecheck # src, tests and scripts
 npm run build     # -> dist/
 npm start
@@ -270,3 +304,10 @@ npm start
 
 The ONNX runtime is an optional dependency and is imported lazily, so the test
 suite and the build both run on machines where it cannot be installed.
+
+The ONNX code path is covered against real onnxruntime rather than a mock:
+`test/helpers/onnx-model.ts` hand-encodes a tiny ONNX graph whose weights route
+each colour channel to a known class, so a solid red frame must come back as a
+specific species. That catches a wrong tensor layout, colour order, scale or
+input size — mistakes which otherwise produce confident nonsense instead of an
+error. Those tests skip themselves when onnxruntime-node is not installed.

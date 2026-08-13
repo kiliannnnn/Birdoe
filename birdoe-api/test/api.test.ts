@@ -160,6 +160,35 @@ describe("POST /capture", () => {
     assert.equal(latest?.classification?.species, "Robin");
   });
 
+  test("x-force bypasses the motion gate and keeps the frame", async () => {
+    const { url, classifier, context } = await harness();
+    const frame = encodeJpeg(noise(320, 240, 41));
+
+    await post(url, frame);
+    const gated = (await (await post(url, frame)).json()) as { classified: boolean; stored: boolean };
+    assert.equal(gated.classified, false);
+    assert.equal(gated.stored, false);
+
+    const response = await post(url, frame, { "x-force": "1" });
+    const body = (await response.json()) as { classified: boolean; stored: boolean; species: string | null };
+
+    assert.equal(body.classified, true, "an identical frame must still be scored when forced");
+    assert.equal(body.stored, true, "a forced frame is kept regardless of save mode");
+    assert.equal(body.species, "Robin");
+    assert.equal(classifier.calls, 2);
+    assert.equal(context.store.size, 3);
+  });
+
+  test("x-force keeps a non-bird frame even in 'birds' save mode", async () => {
+    const created = await harness({ BIRDOE_SAVE_MODE: "birds" });
+    created.classifier.result = { isBird: false, birdScore: 0.01, species: null };
+
+    const body = (await (await post(created.url, encodeJpeg(noise(320, 240, 43)), { "x-force": "yes" })).json()) as {
+      stored: boolean;
+    };
+    assert.equal(body.stored, true);
+  });
+
   test("keeps per-device baselines apart", async () => {
     const { url, classifier } = await harness();
     const frame = encodeJpeg(noise(320, 240, 11));
