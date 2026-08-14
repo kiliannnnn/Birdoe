@@ -27,18 +27,20 @@ async function main(): Promise<void> {
   const store = new DetectionStore(config.detectionsFile);
   await store.load();
 
-  let classifier = null;
-  let classifierStatus = "disabled by BIRDOE_CLASSIFIER_ENABLED";
-
-  if (config.classifierEnabled) {
-    const result = await createClassifier({
-      modelPath: config.modelPath,
-      manifestPath: config.manifestPath,
-      birdScoreThreshold: config.birdScoreThreshold,
-    });
-    classifier = result.classifier;
-    classifierStatus = result.reason ?? `loaded ${result.classifier?.name ?? "model"}`;
-  }
+  const { classifier, reason: classifierStatus } = await createClassifier({
+    provider: config.classifierProvider,
+    birdScoreThreshold: config.birdScoreThreshold,
+    modelPath: config.modelPath,
+    manifestPath: config.manifestPath,
+    hybridEscalateScore: config.hybridEscalateScore,
+    anthropic: {
+      apiKey: config.anthropicApiKey,
+      model: config.anthropicModel,
+      effort: config.anthropicEffort,
+      maxImagePx: config.anthropicMaxImagePx,
+      regionHint: config.anthropicRegionHint,
+    },
+  });
 
   const context: BirdoeContext = {
     config,
@@ -54,8 +56,8 @@ async function main(): Promise<void> {
   const server = app.listen(config.port, config.host, () => {
     console.log(`[boot] birdoe-api on http://${config.host}:${config.port}`);
     console.log(`[boot] captures -> ${config.capturesDir} (save mode: ${config.saveMode})`);
-    console.log(`[boot] classifier: ${classifierStatus}`);
-    if (!classifier && config.classifierEnabled) {
+    console.log(`[boot] classifier (${config.classifierProvider}): ${classifierStatus}`);
+    if (!classifier && config.classifierProvider !== "none") {
       console.log("[boot] captures will still be stored, just without species labels");
     }
     console.log(`[boot] loaded ${store.size} past detection(s)`);

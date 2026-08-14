@@ -34,6 +34,7 @@ function bird(species: string, at: string, device = "box-1"): DetectionRecord {
     device,
     id: `${species}-${at}`,
     classification: {
+      provider: "test",
       model: "test",
       birdScore: 0.9,
       isBird: true,

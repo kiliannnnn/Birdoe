@@ -73,12 +73,15 @@ export function captureRouter(context: BirdoeContext): Router {
       try {
         const result = await context.classifier.classify(crop(decoded, region));
         classification = {
+          provider: result.provider,
           model: result.model,
           birdScore: round(result.birdScore, 4),
           isBird: result.isBird,
           species: result.species,
           speciesConfidence: round(result.speciesConfidence, 4),
+          scientificName: result.scientificName ?? null,
           top: result.top.map((entry) => ({ label: entry.label, confidence: round(entry.confidence, 4) })),
+          notes: result.notes ?? null,
           durationMs: result.durationMs,
         };
       } catch (error) {
@@ -148,6 +151,7 @@ export function captureRouter(context: BirdoeContext): Router {
       bird: isBird,
       species: classification?.species ?? null,
       confidence: classification?.speciesConfidence ?? null,
+      notes: classification?.notes ?? null,
       stored: stored.imagePath !== null,
     });
   });

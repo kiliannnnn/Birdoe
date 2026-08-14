@@ -2,13 +2,14 @@
 
 A bird box built from an ESP32-CAM: the board captures frames and POSTs them to
 a small Node server, which decides whether anything actually moved, crops what
-did, and runs a local ONNX classifier over the crop to name the species. Nothing
-leaves your network.
+did, and identifies the species. Classification runs locally by default — nothing
+leaves your network — or against Claude's vision for real species names, or
+both: local on every frame, Claude only on the ones that look bird-shaped.
 
 ```
 ESP32-CAM  ──HTTP POST /capture──▶  birdoe-api  ──▶  motion gate
                                                  └─▶  crop what moved
-                                                 └─▶  ONNX classifier
+                                                 └─▶  classify  (local ONNX │ Claude │ both)
                                                  └─▶  captures/ + detections.jsonl
                                                  └─▶  gallery at http://<host>:3000
 ```
@@ -174,10 +175,14 @@ each one a pointless classifier run and a pointless file on disk.
 sparrow is a few hundred pixels in an 800×600 image; handing the classifier the
 whole scene gets you a confident `"fence"`.
 
-**Classify.** The crop is normalised per the model manifest and run through
-ONNX Runtime. With the default ImageNet model, the "bird score" is the summed
-probability across the 59 ImageNet classes that are birds, and the species is
-the strongest of those.
+**Classify.** Whichever provider is configured (see *Choosing where
+classification runs*). The local one normalises the crop per the model manifest
+and runs it through ONNX Runtime; with the default ImageNet model the "bird
+score" is the summed probability across the 59 ImageNet classes that are birds.
+The cloud one asks Claude, with structured outputs so the answer is always
+schema-valid JSON rather than prose to be parsed. Both return the same shape,
+and the bird threshold is applied server-side either way so "bird" means the
+same thing whichever ran.
 
 **Store.** The JPEG and a 320 px thumbnail go under
 `captures/<date>/<device>/`, and one JSON line per frame goes into
@@ -226,6 +231,128 @@ feeder, then set `BIRDOE_MOTION_THRESHOLD` a little below it.
 
 ---
 
+## Choosing where classification runs
+
+One setting decides whether species identification happens on your machine, in
+the cloud, or both:
+
+```bash
+BIRDOE_CLASSIFIER_PROVIDER=onnx   # or: anthropic, hybrid, none
+```
+
+| Provider | What runs | Trade-off |
+| --- | --- | --- |
+| `onnx` | Local ONNX model (default) | Free, private, offline. Coarse — the stock model knows 59 bird classes and none of them are "Eurasian blue tit". |
+| `anthropic` | Claude vision on every classified frame | Names actual garden species, says why it's unsure, recognises squirrels for what they are. Costs money per frame. |
+| `hybrid` | Local on every frame, Claude on the bird-shaped ones | **Recommended.** Near cloud-quality names at a fraction of the cost. |
+| `none` | Nothing | Captures are stored unidentified. |
+
+Every provider reports the same `Classification` shape, so the gallery, the API,
+and the motion gate behave identically whichever one is running. `/health` tells
+you which is active and why:
+
+```json
+{ "classifier": { "enabled": true, "provider": "hybrid", "model": "mobilenetv2-12 → claude-opus-5" } }
+```
+
+A provider that cannot start never takes the box offline — captures keep being
+stored unlabelled and the reason shows up on `/health` and in the boot log.
+
+### Cloud setup
+
+```bash
+# birdoe-api/.env
+BIRDOE_CLASSIFIER_PROVIDER=hybrid
+ANTHROPIC_API_KEY=sk-ant-...            # console.anthropic.com
+BIRDOE_REGION_HINT=Western Europe       # do not skip this one
+```
+
+`BIRDOE_REGION_HINT` is the cheapest accuracy win available: it cuts the
+candidate list from every bird on earth to the few hundred that actually occur
+where your camera is. Write it however you'd say it — `Western Europe`,
+`Pacific Northwest`, `southern Ontario`.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `BIRDOE_ANTHROPIC_MODEL` | `claude-opus-5` | Any current Claude model. `claude-haiku-4-5` is far cheaper and still competent on clear crops. |
+| `BIRDOE_ANTHROPIC_EFFORT` | `low` | Thinking depth. Identifying a bird in a clear crop doesn't need much. |
+| `BIRDOE_ANTHROPIC_MAX_IMAGE_PX` | `768` | Longest edge sent to the API. **The main cost lever** — image tokens dominate a frame's bill. |
+| `BIRDOE_HYBRID_ESCALATE_SCORE` | `0.05` | Local bird score at or above which `hybrid` pays for a cloud call. |
+
+The escalate score sits deliberately *below* the bird threshold. The local model
+is bad at small and partial birds, and the point of escalating is to let the
+better model overrule it — set it too high and you save money by missing birds.
+
+### What it costs
+
+Rough order of magnitude at the defaults (768 px crop, `low` effort), assuming
+roughly 1,000 input and 300 output tokens per frame:
+
+| Model | Per frame | 100 frames/day |
+| --- | --- | --- |
+| `claude-opus-5` ($5/$25 per Mtok) | ~1.2¢ | ~$36/month |
+| `claude-haiku-4-5` ($1/$5 per Mtok) | ~0.25¢ | ~$7/month |
+
+Measure your own — frame count depends entirely on how busy your feeder is and
+how tight the motion gate is. Two things dominate the bill, in order: **how many
+frames reach the classifier** (the motion gate and `hybrid` are both there to
+cut this) and **`BIRDOE_ANTHROPIC_MAX_IMAGE_PX`**. Changing the model is the
+third lever, not the first.
+
+The gallery shows which provider produced each label, the scientific name, and
+Claude's one-line reasoning — which is the most useful thing on the card when a
+label looks wrong.
+
+---
+
+## Training data
+
+**There is no public dataset of ESP32-CAM bird photos.** I looked: the published
+bird datasets are all DSLR-quality, and the ESP32-CAM bird projects that exist
+([Hackster](https://www.hackster.io/justinelutz/solar-powered-tinyml-bird-feeder-142f61),
+[jlutzwpi/Bird-Classifier](https://github.com/jlutzwpi/Bird-Classifier)) train on
+Edge Impulse without publishing their captures. That gap matters more than it
+sounds: a model trained on sharp, well-lit, centred birds does noticeably worse
+on a motion-blurred JPEG-artefacted crop from a 2 MP sensor pointed at a hedge.
+
+So the best dataset for this box is the one it produces itself:
+
+```bash
+npm run export-dataset -- ./dataset --birds-only --min-confidence 0.7
+```
+
+That copies stored captures into the folder-per-class layout every training
+pipeline reads (PyTorch `ImageFolder`, Keras, Edge Impulse, Roboflow), plus a
+`manifest.csv` with species, confidence, provider, device and timestamp:
+
+```
+dataset/
+  European_robin/2026-08-13T09-41-07-812Z-a1b2c3d4.jpg
+  Eurasian_magpie/...
+  _unlabelled/...
+  manifest.csv
+```
+
+The labels are the classifier's guesses, not ground truth — **correct them
+before training**. Running `hybrid` for a few weeks first is a good way to get
+a mostly-right starting set: Claude labels the frames, you fix what it got
+wrong, and you end up with real ESP32-CAM training data nobody else has.
+
+### Public datasets worth knowing about
+
+| Dataset | Size | Use it for |
+| --- | --- | --- |
+| [Roboflow "Bird feeder"](https://universe.roboflow.com/bird-recognition/bird-feeder) | 1,488 images | The closest public match in *character* — fixed feeder cam, real conditions. Detection, not species. |
+| [Roboflow Universe bird datasets](https://universe.roboflow.com/search?q=class%3Abird) | many | Bird/no-bird detection; several birdcam sets in the 2–3k image range. |
+| Birds525 (Kaggle) | ~90k images, 525 species | Training a species classifier to swap in via `models/manifest.json`. |
+| [CUB-200-2011](https://www.vision.caltech.edu/visipedia/CUB-200-2011.html) ([Kaggle mirror](https://www.kaggle.com/datasets/veeralakrishna/200-bird-species-with-11788-images)) | 11,788 images, 200 species | The fine-grained-classification benchmark. Bounding boxes and part locations. Non-commercial use only. |
+| NABirds | ~48k images, 400 species | North American species, with male/female/juvenile distinctions. |
+
+All of them are studio-grade compared with what this camera sees, so treat them
+as pre-training or evaluation sets and fine-tune on your own captures.
+
+---
+
 ## Swapping in a different classifier
 
 `models/manifest.json` describes everything the `.onnx` file does not: input
@@ -270,7 +397,8 @@ conversion step.
 | `GET` | `/` | Gallery. |
 
 `/api/detections` accepts `device`, `species`, `birds=1`, `since`, `until`
-(ISO 8601), `limit` (max 1000) and `offset`.
+(ISO 8601), `limit` (max 1000) and `offset`. Each record carries the provider
+that labelled it, the scientific name, and any commentary it offered.
 
 Request headers on `/capture`: `x-device`, `x-device-token`, `x-force`,
 `x-rssi`, `x-free-heap`, `x-battery-mv`, `x-uptime-ms`, `x-firmware`.
@@ -296,7 +424,7 @@ budget ~2 s of Wi-Fi join time per capture.
 
 ```bash
 cd birdoe-api
-npm test          # 94 tests, no model or hardware needed
+npm test          # 125 tests, no model, key, or hardware needed
 npm run typecheck # src, tests and scripts
 npm run build     # -> dist/
 npm start

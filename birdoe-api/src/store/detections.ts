@@ -26,12 +26,17 @@ export interface DetectionRecord {
   };
 
   classification: {
+    /** "onnx", "anthropic", or "hybrid". */
+    provider: string;
     model: string;
     birdScore: number;
     isBird: boolean;
     species: string | null;
     speciesConfidence: number;
+    scientificName?: string | null;
     top: Array<{ label: string; confidence: number }>;
+    /** One line of provider commentary, when it offers any. */
+    notes?: string | null;
     durationMs: number;
   } | null;
 

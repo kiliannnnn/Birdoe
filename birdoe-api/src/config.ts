@@ -1,5 +1,6 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { CLASSIFIER_PROVIDERS, type ClassifierProvider } from "./pipeline/classifier.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -68,11 +69,37 @@ export interface Config {
   /** Classify at least this often per device even without motion, in ms. */
   forceClassifyIntervalMs: number;
 
-  classifierEnabled: boolean;
+  /** Where species identification runs: locally, in the cloud, both, or nowhere. */
+  classifierProvider: ClassifierProvider;
   modelPath: string;
   manifestPath: string;
   /** Minimum combined bird probability to record a frame as a bird sighting. */
   birdScoreThreshold: number;
+
+  anthropicApiKey: string;
+  anthropicModel: string;
+  anthropicEffort: string;
+  anthropicMaxImagePx: number;
+  anthropicRegionHint: string;
+  /** Local bird score above which the hybrid provider pays for a cloud call. */
+  hybridEscalateScore: number;
+}
+
+function classifierProvider(env: Env): ClassifierProvider {
+  // The old boolean is still honoured as a kill switch so an existing .env
+  // keeps working after the upgrade.
+  if (env.BIRDOE_CLASSIFIER_ENABLED !== undefined && !bool(env, "BIRDOE_CLASSIFIER_ENABLED", true)) {
+    return "none";
+  }
+
+  const raw = str(env, "BIRDOE_CLASSIFIER_PROVIDER", "onnx").toLowerCase();
+  const match = CLASSIFIER_PROVIDERS.find((provider) => provider === raw);
+  if (!match) {
+    throw new Error(
+      `BIRDOE_CLASSIFIER_PROVIDER must be one of ${CLASSIFIER_PROVIDERS.join("|")}, got ${JSON.stringify(raw)}`,
+    );
+  }
+  return match;
 }
 
 export function loadConfig(env: Env = process.env): Config {
@@ -94,9 +121,16 @@ export function loadConfig(env: Env = process.env): Config {
     motionPixelDelta: num(env, "BIRDOE_MOTION_PIXEL_DELTA", 18),
     forceClassifyIntervalMs: num(env, "BIRDOE_FORCE_CLASSIFY_INTERVAL_MS", 10 * 60 * 1000),
 
-    classifierEnabled: bool(env, "BIRDOE_CLASSIFIER_ENABLED", true),
+    classifierProvider: classifierProvider(env),
     modelPath: absolute(str(env, "BIRDOE_MODEL_PATH", path.join(modelsDir, "model.onnx"))),
     manifestPath: absolute(str(env, "BIRDOE_MODEL_MANIFEST", path.join(modelsDir, "manifest.json"))),
     birdScoreThreshold: num(env, "BIRDOE_BIRD_SCORE_THRESHOLD", 0.25),
+
+    anthropicApiKey: str(env, "ANTHROPIC_API_KEY", ""),
+    anthropicModel: str(env, "BIRDOE_ANTHROPIC_MODEL", "claude-opus-5"),
+    anthropicEffort: str(env, "BIRDOE_ANTHROPIC_EFFORT", "low"),
+    anthropicMaxImagePx: num(env, "BIRDOE_ANTHROPIC_MAX_IMAGE_PX", 768),
+    anthropicRegionHint: str(env, "BIRDOE_REGION_HINT", ""),
+    hybridEscalateScore: num(env, "BIRDOE_HYBRID_ESCALATE_SCORE", 0.05),
   };
 }

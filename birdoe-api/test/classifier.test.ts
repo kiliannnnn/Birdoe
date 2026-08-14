@@ -3,7 +3,8 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { describe } from "node:test";
-import { type OnnxRuntime, createClassifier } from "../src/pipeline/classifier.js";
+import type { OnnxRuntime } from "../src/pipeline/classifier.js";
+import { createOnnxClassifier } from "../src/pipeline/providers/onnx.js";
 import type { RasterImage } from "../src/pipeline/image.js";
 import { loadManifest } from "../src/pipeline/manifest.js";
 import { packageRoot } from "../src/config.js";
@@ -85,7 +86,7 @@ async function birdModelDir(extra: Record<string, unknown> = {}): Promise<string
 
 describe("createClassifier", () => {
   test("reports a missing model file rather than throwing", async () => {
-    const result = await createClassifier({
+    const result = await createOnnxClassifier({
       modelPath: "/nowhere/model.onnx",
       manifestPath: "/nowhere/manifest.json",
       birdScoreThreshold: 0.25,
@@ -97,7 +98,7 @@ describe("createClassifier", () => {
 
   test("reports an unusable manifest rather than throwing", async () => {
     const dir = await manifestDir({ layout: "sideways" });
-    const result = await createClassifier({
+    const result = await createOnnxClassifier({
       modelPath: path.join(dir, "model.onnx"),
       manifestPath: path.join(dir, "manifest.json"),
       birdScoreThreshold: 0.25,
@@ -109,7 +110,7 @@ describe("createClassifier", () => {
 
   test("reports an unavailable runtime rather than throwing", async () => {
     const dir = await birdModelDir();
-    const result = await createClassifier({
+    const result = await createOnnxClassifier({
       modelPath: path.join(dir, "model.onnx"),
       manifestPath: path.join(dir, "manifest.json"),
       birdScoreThreshold: 0.25,
@@ -125,7 +126,7 @@ describe("classification", () => {
   async function classify(output: number[], threshold = 0.25, extra: Record<string, unknown> = {}) {
     const dir = await birdModelDir(extra);
     const { runtime, feeds } = fakeRuntime(output);
-    const { classifier, reason } = await createClassifier({
+    const { classifier, reason } = await createOnnxClassifier({
       modelPath: path.join(dir, "model.onnx"),
       manifestPath: path.join(dir, "manifest.json"),
       birdScoreThreshold: threshold,
@@ -176,7 +177,7 @@ describe("classification", () => {
   test("treats every class as a bird when the model has no bird subset", async () => {
     const dir = await manifestDir({ name: "bird-only", inputSize: 8, layout: "NCHW", scale: "0-1" });
     const { runtime } = fakeRuntime(probabilities({ 3: 0.8 }));
-    const { classifier } = await createClassifier({
+    const { classifier } = await createOnnxClassifier({
       modelPath: path.join(dir, "model.onnx"),
       manifestPath: path.join(dir, "manifest.json"),
       birdScoreThreshold: 0.25,
@@ -220,7 +221,7 @@ describe("classification", () => {
       Tensor: class {} as unknown as OnnxRuntime["Tensor"],
     };
 
-    const { classifier } = await createClassifier({
+    const { classifier } = await createOnnxClassifier({
       modelPath: path.join(dir, "model.onnx"),
       manifestPath: path.join(dir, "manifest.json"),
       birdScoreThreshold: 0.25,
@@ -250,7 +251,7 @@ describe("classification", () => {
       Tensor: class {} as unknown as OnnxRuntime["Tensor"],
     };
 
-    const { classifier } = await createClassifier({
+    const { classifier } = await createOnnxClassifier({
       modelPath: path.join(dir, "model.onnx"),
       manifestPath: path.join(dir, "manifest.json"),
       birdScoreThreshold: 0.25,

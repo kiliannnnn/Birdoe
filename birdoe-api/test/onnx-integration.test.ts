@@ -10,7 +10,7 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { describe } from "node:test";
-import { createClassifier } from "../src/pipeline/classifier.js";
+import { createOnnxClassifier } from "../src/pipeline/providers/onnx.js";
 import type { RasterImage } from "../src/pipeline/image.js";
 import { buildTestModel, onnxRuntimeAvailable } from "./helpers/onnx-model.js";
 
@@ -78,7 +78,7 @@ async function fixture(options: {
 
 async function classifierFor(options: Parameters<typeof fixture>[0] = {}, threshold = 0.25) {
   const { modelPath, manifestPath } = await fixture(options);
-  const { classifier, reason } = await createClassifier({ modelPath, manifestPath, birdScoreThreshold: threshold });
+  const { classifier, reason } = await createOnnxClassifier({ modelPath, manifestPath, birdScoreThreshold: threshold });
   assert.ok(classifier, `expected a classifier, got: ${reason}`);
   return classifier;
 }
@@ -170,7 +170,7 @@ describe("ONNX classifier against real onnxruntime", { skip }, () => {
       "utf8",
     );
 
-    const { classifier } = await createClassifier({
+    const { classifier } = await createOnnxClassifier({
       modelPath: path.join(dir, "model.onnx"),
       manifestPath: path.join(dir, "manifest.json"),
       birdScoreThreshold: 0.25,
@@ -202,7 +202,7 @@ describe("ONNX classifier against real onnxruntime", { skip }, () => {
       "utf8",
     );
 
-    const result = await createClassifier({
+    const result = await createOnnxClassifier({
       modelPath: path.join(dir, "model.onnx"),
       manifestPath: path.join(dir, "manifest.json"),
       birdScoreThreshold: 0.25,

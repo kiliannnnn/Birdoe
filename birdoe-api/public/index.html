@@ -116,6 +116,17 @@
         color: var(--muted);
         font-weight: 400;
       }
+      .latin {
+        color: var(--muted);
+        font-style: italic;
+        font-size: 0.82rem;
+      }
+      .notes {
+        color: var(--muted);
+        font-size: 0.78rem;
+        margin-top: 0.35rem;
+        line-height: 1.35;
+      }
       .meta {
         color: var(--muted);
         font-size: 0.78rem;
@@ -226,13 +237,31 @@
         title.textContent = bird ? species : record.classification ? "no bird" : "unclassified";
         body.append(title);
 
+        const scientific = record.classification?.scientificName;
+        if (bird && scientific) {
+          const latin = document.createElement("div");
+          latin.className = "latin";
+          latin.textContent = scientific;
+          body.append(latin);
+        }
+
         const meta = document.createElement("div");
         meta.className = "meta";
         meta.textContent =
           `${timeFormat.format(new Date(record.at))} · ${record.device}` +
           ` · motion ${(record.motion.changedRatio * 100).toFixed(1)}%` +
+          (record.classification ? ` · ${record.classification.provider}` : "") +
           (record.telemetry.rssi !== null ? ` · ${record.telemetry.rssi} dBm` : "");
         body.append(meta);
+
+        // The cloud provider explains itself; that reasoning is the most useful
+        // thing on the card when a label looks wrong.
+        if (record.classification?.notes) {
+          const notes = document.createElement("div");
+          notes.className = "notes";
+          notes.textContent = record.classification.notes;
+          body.append(notes);
+        }
 
         if (record.classification) {
           const bar = document.createElement("div");
@@ -268,7 +297,7 @@
           const notice = $("notice");
           if (!health.classifier.enabled) {
             notice.hidden = false;
-            notice.textContent = `Classifier off: ${health.classifierStatus}`;
+            notice.textContent = `Classifier off (${health.classifier.provider}): ${health.classifierStatus}`;
           } else {
             notice.hidden = true;
           }

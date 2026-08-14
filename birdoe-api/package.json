@@ -11,7 +11,8 @@
     "typecheck": "tsc -p tsconfig.test.json",
     "test": "node --import tsx --test test/*.test.ts",
     "fetch-model": "tsx scripts/fetch-model.ts",
-    "replay": "tsx scripts/replay.ts"
+    "replay": "tsx scripts/replay.ts",
+    "export-dataset": "tsx scripts/export-dataset.ts"
   },
   "keywords": [
     "esp32-cam",
@@ -20,6 +21,7 @@
   ],
   "license": "ISC",
   "dependencies": {
+    "@anthropic-ai/sdk": "^0.117.1",
     "express": "^5.2.1",
     "jpeg-js": "^0.4.4"
   },

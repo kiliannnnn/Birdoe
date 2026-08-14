@@ -22,6 +22,7 @@ class FakeClassifier implements Classifier {
   async classify(): Promise<Classification> {
     this.calls++;
     return {
+      provider: "fake",
       model: this.name,
       birdScore: 0.9,
       isBird: true,

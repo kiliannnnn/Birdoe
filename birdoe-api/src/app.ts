@@ -16,7 +16,9 @@ export function createApp(context: BirdoeContext): express.Express {
     res.json({
       ok: true,
       uptimeSeconds: Math.round((Date.now() - context.startedAt.getTime()) / 1000),
-      classifier: context.classifier ? { enabled: true, model: context.classifier.name } : { enabled: false },
+      classifier: context.classifier
+        ? { enabled: true, provider: config.classifierProvider, model: context.classifier.name }
+        : { enabled: false, provider: config.classifierProvider },
       classifierStatus: context.classifierStatus,
       detections: context.store.size,
       saveMode: config.saveMode,
